@@ -1,0 +1,16 @@
+# torch con CUDA: pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+torch
+torchaudio
+demucs
+beat-this
+# transcripción con IA (5 piezas); sin él se usa la heurística por bandas
+adtof-pytorch @ git+https://github.com/xavriley/ADTOF-pytorch
+librosa
+soundfile
+sounddevice
+pedalboard
+verovio
+PySide6
+numpy
+scipy
+pytest

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# audio de canciones (copyright / peso)
+*.mp3
+*.wav
+*.flac
+*.ogg
+*.m4a
+*.aiff
