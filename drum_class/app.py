@@ -14,8 +14,10 @@ def main() -> int:
     app.setApplicationName("Drum Class")
     win = MainWindow()
     win.show()
-    if len(sys.argv) > 1 and Path(sys.argv[1]).exists():
-        win.load_song(Path(sys.argv[1]))
+    from .core.youtube import is_youtube_url
+
+    if len(sys.argv) > 1 and (is_youtube_url(sys.argv[1]) or Path(sys.argv[1]).exists()):
+        win.load_song(sys.argv[1])
     return app.exec()
 
 

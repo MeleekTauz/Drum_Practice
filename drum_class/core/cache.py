@@ -31,6 +31,26 @@ class SongCache:
     def for_file(cls, path: str | Path) -> "SongCache":
         return cls(CACHE_ROOT / file_hash(path))
 
+    @classmethod
+    def for_youtube(cls, video_id: str) -> "SongCache":
+        return cls(CACHE_ROOT / f"yt_{video_id}")
+
+    # --- metadatos (título, origen) ---
+    @property
+    def meta_path(self) -> Path:
+        return self.dir / "meta.json"
+
+    def load_meta(self) -> dict:
+        try:
+            return json.loads(self.meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def save_meta(self, **meta) -> None:
+        data = self.load_meta()
+        data.update(meta)
+        self.meta_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
     @property
     def drums_path(self) -> Path:
         return self.dir / "drums.wav"

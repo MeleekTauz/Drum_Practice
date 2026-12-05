@@ -18,7 +18,9 @@ Progress = Callable[[str, float], None]
 
 @dataclass
 class SongData:
-    path: Path
+    source: str          # ruta local o link de YouTube (para reprocesar)
+    title: str
+    local_path: Path | None  # None si viene de YouTube
     cache: SongCache
     sr: int
     drums: np.ndarray    # (2, n)
@@ -33,23 +35,47 @@ class ScoreData:
     rendered: RenderedScore
 
 
-def process_song(path: str | Path, progress: Progress = lambda m, p: None,
+def process_song(source: str | Path, progress: Progress = lambda m, p: None,
                  force: bool = False) -> SongData:
-    path = Path(path)
-    progress("Cargando audio…", 0.02)
-    cache = SongCache.for_file(path)
+    """`source`: ruta a un archivo de audio o link de YouTube."""
+    from . import youtube
+
+    source = str(source).strip()
+    vid = youtube.video_id(source)
+    if vid:
+        cache = SongCache.for_youtube(vid)
+        local_path = None
+        title = cache.load_meta().get("title", vid)
+    else:
+        local_path = Path(source)
+        if not local_path.is_file():
+            raise FileNotFoundError(f"No existe el archivo: {local_path}")
+        progress("Cargando audio…", 0.02)
+        cache = SongCache.for_file(local_path)
+        title = local_path.stem
 
     if cache.has_stems() and not force:
         progress("Stems en cache", 0.5)
         drums, backing = cache.load_stems()
         audio = None
     else:
-        audio = load_audio(str(path), SR)
-        progress("Aislando batería (IA)…", 0.08)
+        if vid:
+            import shutil
+
+            file, title, tmp = youtube.download_audio(source, progress)
+            try:
+                progress("Decodificando audio…", 0.08)
+                audio = load_audio(str(file), SR)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)  # no se guarda la canción descargada
+        else:
+            audio = load_audio(str(local_path), SR)
+        progress("Aislando batería (IA)…", 0.1)
         from .separation import separate_drums
 
         drums, backing = separate_drums(audio, SR)
         cache.save_stems(drums, backing, SR)
+    cache.save_meta(title=title, source=source)
 
     analysis = None if force else cache.load_analysis()
     if analysis is None:
@@ -75,8 +101,8 @@ def process_song(path: str | Path, progress: Progress = lambda m, p: None,
                             beats_per_bar=estimate_beats_per_bar(beats, downbeats), hits=hits)
         cache.save_analysis(analysis)
     progress("Listo", 1.0)
-    return SongData(path=path, cache=cache, sr=SR, drums=drums, backing=backing,
-                    analysis=analysis)
+    return SongData(source=source, title=title, local_path=local_path, cache=cache, sr=SR,
+                    drums=drums, backing=backing, analysis=analysis)
 
 
 def build_score(analysis: Analysis, title: str, beats_per_bar: int | None = None,

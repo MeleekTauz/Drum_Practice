@@ -6,6 +6,9 @@ beat-this
 # transcripción con IA (5 piezas); sin él se usa la heurística por bandas
 adtof-pytorch @ git+https://github.com/xavriley/ADTOF-pytorch
 librosa
+# links de YouTube (requiere Node.js instalado) y decodificación m4a/webm sin ffmpeg
+yt-dlp[default]
+av
 soundfile
 sounddevice
 pedalboard

@@ -8,14 +8,15 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDockWidget, QFileDialog, QFormLayout, QGroupBox, QLabel,
-                               QMainWindow, QMessageBox, QProgressBar, QPushButton, QSpinBox,
-                               QVBoxLayout, QWidget)
+                               QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
+                               QSpinBox, QVBoxLayout, QWidget)
 
 from ..audio.player import Player
 from ..audio.stretch import Stretcher
 from ..core.models import PIECE_NAMES
 from ..core.pipeline import ScoreData, SongData, build_score, process_song
 from ..core.quantize import position_label
+from ..core.youtube import is_youtube_url
 from .score_view import ScoreView
 from .transport import Transport
 from .workers import run_task
@@ -68,7 +69,7 @@ class MainWindow(QMainWindow):
         a_open = QAction("Abrir canción…", self, shortcut=QKeySequence.Open)
         a_open.triggered.connect(self.open_dialog)
         a_re = QAction("Reprocesar canción (ignorar cache)", self)
-        a_re.triggered.connect(lambda: self.song and self.load_song(self.song.path, force=True))
+        a_re.triggered.connect(lambda: self.song and self.load_song(self.song.source, force=True))
         a_quit = QAction("Salir", self, shortcut=QKeySequence.Quit)
         a_quit.triggered.connect(self.close)
         for a in (a_open, a_re):
@@ -90,6 +91,23 @@ class MainWindow(QMainWindow):
                                     "QPushButton:disabled{background:#888}")
         self.btn_open.clicked.connect(self.open_dialog)
         tb.addWidget(self.btn_open)
+
+        # link de YouTube
+        self.yt_edit = QLineEdit()
+        self.yt_edit.setPlaceholderText("…o pega aquí un link de YouTube y pulsa Enter")
+        self.yt_edit.setMinimumWidth(420)
+        self.yt_edit.setClearButtonEnabled(True)
+        self.yt_edit.setStyleSheet("font-size:13px;padding:5px;margin-left:12px")
+        self.yt_edit.returnPressed.connect(self.load_youtube)
+        self.btn_yt = QPushButton("▶  Cargar link")
+        self.btn_yt.setStyleSheet("QPushButton{font-size:13px;font-weight:bold;padding:6px 14px;"
+                                  "background:#c4302b;color:white;border-radius:4px;margin-left:4px}"
+                                  "QPushButton:hover{background:#e0403a}"
+                                  "QPushButton:disabled{background:#888}")
+        self.btn_yt.clicked.connect(self.load_youtube)
+        tb.addWidget(self.yt_edit)
+        tb.addWidget(self.btn_yt)
+        tb.addSeparator()
         self.lbl_current = QLabel("  Ninguna canción cargada")
         self.lbl_current.setStyleSheet("font-size:13px;padding-left:10px")
         tb.addWidget(self.lbl_current)
@@ -109,7 +127,7 @@ class MainWindow(QMainWindow):
         self.lbl_bpm = QLabel("—")
         self.lbl_sig = QLabel("—")
         self.lbl_hits = QLabel("—")
-        f.addRow("Archivo:", self.lbl_song)
+        f.addRow("Canción:", self.lbl_song)
         f.addRow("Tempo:", self.lbl_bpm)
         f.addRow("Compás:", self.lbl_sig)
         f.addRow("Golpes:", self.lbl_hits)
@@ -143,7 +161,8 @@ class MainWindow(QMainWindow):
         help_lbl = QLabel("<small><b>Leyenda</b> (de arriba abajo): x sobre el pentagrama = platos, "
                           "x arriba = hi-hat, nota 2º espacio = caja, línea sup. = tom, "
                           "abajo (plica abajo) = bombo.<br><br>"
-                          "Click en una nota/compás: saltar ahí.<br>"
+                          "<b>Clic</b> en cualquier punto de la partitura: salta a la nota más cercana "
+                          "(se resalta en azul al pasar el ratón).<br>"
                           "Shift+click en compás: marcar loop.<br>Espacio: play/pausa.</small>")
         help_lbl.setStyleSheet("color:#777")
         help_lbl.setWordWrap(True)
@@ -173,19 +192,36 @@ class MainWindow(QMainWindow):
 
     # ---------------- carga ----------------
     def open_dialog(self) -> None:
-        start = str(self.song.path.parent) if self.song else str(Path.home() / "Music")
+        start = (str(self.song.local_path.parent) if self.song and self.song.local_path
+                 else str(Path.home() / "Music"))
         path, _ = QFileDialog.getOpenFileName(self, "Abrir canción", start, AUDIO_FILTER)
         if path:
             self.load_song(Path(path))
 
+    def load_youtube(self) -> None:
+        url = self.yt_edit.text().strip()
+        if not url:
+            return
+        if not is_youtube_url(url):
+            QMessageBox.warning(self, "Link no válido",
+                                "Eso no parece un link de YouTube.\n"
+                                "Ejemplo: https://www.youtube.com/watch?v=XXXXXXXXXXX")
+            return
+        self.load_song(url)
+
     @staticmethod
-    def _dropped_audio(ev) -> Path | None:
-        if not ev.mimeData().hasUrls():
-            return None
-        for url in ev.mimeData().urls():
-            p = Path(url.toLocalFile())
-            if p.suffix.lower() in AUDIO_EXTS and p.is_file():
-                return p
+    def _dropped_audio(ev) -> str | None:
+        """Archivo de audio local o link de YouTube arrastrado desde el navegador."""
+        md = ev.mimeData()
+        for url in md.urls() if md.hasUrls() else []:
+            if url.isLocalFile():
+                p = Path(url.toLocalFile())
+                if p.suffix.lower() in AUDIO_EXTS and p.is_file():
+                    return str(p)
+            elif is_youtube_url(url.toString()):
+                return url.toString()
+        if md.hasText() and is_youtube_url(md.text()):
+            return md.text().strip()
         return None
 
     def dragEnterEvent(self, ev) -> None:
@@ -201,7 +237,8 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool, msg: str = "") -> None:
         self._busy = busy
         self.progress.setVisible(busy)
-        self.btn_open.setEnabled(not busy)
+        for w in (self.btn_open, self.btn_yt, self.yt_edit):
+            w.setEnabled(not busy)
         if msg:
             self.statusBar().showMessage(msg)
 
@@ -213,13 +250,15 @@ class MainWindow(QMainWindow):
         self._set_busy(False, "Error")
         QMessageBox.critical(self, "Error", msg)
 
-    def load_song(self, path: Path, force: bool = False) -> None:
+    def load_song(self, source: str | Path, force: bool = False) -> None:
         if self._busy:
             return
+        source = str(source)
+        name = "link de YouTube" if is_youtube_url(source) else Path(source).name
         self.player.pause()
-        self._set_busy(True, f"Procesando {path.name}… (la primera vez tarda ~1 min)")
-        self.lbl_current.setText(f"  ⏳ Procesando {path.stem}…")
-        self._tasks.append(run_task(lambda p: process_song(path, p, force=force),
+        self._set_busy(True, f"Procesando {name}… (la primera vez tarda ~1 min)")
+        self.lbl_current.setText(f"  ⏳ Procesando {name}…")
+        self._tasks.append(run_task(lambda p: process_song(source, p, force=force),
                                     on_done=self._song_ready, on_error=self._on_error,
                                     on_progress=self._on_progress))
 
@@ -232,8 +271,9 @@ class MainWindow(QMainWindow):
         self.transport.speed.setValue(100)
         self.transport.speed.blockSignals(False)
         self._wanted_speed = 1.0
-        self.lbl_song.setText(song.path.name)
-        self.lbl_current.setText(f"  🎵 {song.path.stem}")
+        self.lbl_song.setText(f"{song.title}<br><small>{'YouTube' if song.local_path is None else song.local_path.name}</small>")
+        self.lbl_current.setText(f"  🎵 {song.title}")
+        self.yt_edit.clear()
         self.lbl_bpm.setText(f"{a.bpm:.1f} BPM")
         counts = defaultdict(int)
         for h in a.hits:
@@ -250,7 +290,7 @@ class MainWindow(QMainWindow):
         song, bpb, off = self.song, self.spin_bpb.value(), self.spin_off.value()
         self._set_busy(True, "Generando partitura…")
         self._tasks.append(run_task(
-            lambda p: build_score(song.analysis, song.path.stem, bpb, off),
+            lambda p: build_score(song.analysis, song.title, bpb, off),
             on_done=self._score_ready, on_error=self._on_error))
 
     def _score_ready(self, sd: ScoreData) -> None:
@@ -263,7 +303,7 @@ class MainWindow(QMainWindow):
             cells[h.bar][(h.beat, h.slot, h.div)].append(PIECE_NAMES[h.piece])
         self._bar_cells = cells
         self._last_cell = None
-        self.view.show_score(sd.rendered, self.song.cache.score_html_path)
+        self.view.show_score(sd.rendered, self.song.cache.score_html_path, sd.grid.bpb)
         self._set_busy(False, "Listo. Espacio para reproducir.")
         self._apply_loop(self.transport.chk_loop.isChecked(), self.transport.loop_a.value(),
                          self.transport.loop_b.value())
@@ -352,7 +392,7 @@ class MainWindow(QMainWindow):
         self.transport.set_position(t, self.player.playing)
         if not self.sd:
             return
-        q = self.sd.grid.time_to_q(t)
+        q = self.sd.grid.time_to_q(t) + 1e-3  # evita que un salto exacto caiga en el slot anterior
         self.view.set_position(q, follow=self.player.playing)
         bpb = self.sd.grid.bpb
         bar = int(q // bpb)

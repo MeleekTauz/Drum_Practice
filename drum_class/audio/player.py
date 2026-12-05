@@ -76,7 +76,7 @@ class Player:
         with self._lock:
             if self._drums is None:
                 return
-            self._pos = int(np.clip(t / self.speed * self.sr, 0, len(self._drums) - 1))
+            self._pos = int(np.clip(round(t / self.speed * self.sr), 0, len(self._drums) - 1))
             self._preroll = None
 
     def play(self, count_in: bool = False) -> None:

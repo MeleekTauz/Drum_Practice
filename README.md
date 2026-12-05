@@ -22,7 +22,7 @@ python -m venv .venv
 .venv\Scripts\python -m drum_class.app
 ```
 
-Ctrl+O abre una canción (mp3/wav/flac/ogg). La primera vez descarga modelos y procesa (~1 min); después queda en cache (`%USERPROFILE%\.drum_class\cache`).
+Botón **📂 Abrir canción…** (o Ctrl+O, o arrastrar el archivo) para mp3/wav/flac/ogg, o **pega un link de YouTube** en el campo de arriba y pulsa Enter (requiere [Node.js](https://nodejs.org)). El audio de YouTube se descarga temporalmente solo para procesarlo y se borra. La primera vez descarga modelos y procesa (~1 min); después queda en cache (`%USERPROFILE%\.drum_class\cache`).
 
 - Click en nota/compás: saltar ahí · Shift+click en compás: marcar loop · Espacio: play/pausa
 - Si los compases quedan desfasados: panel "Ajustes de compás" (tiempos por compás / desplazar inicio).
